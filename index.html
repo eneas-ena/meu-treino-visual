@@ -324,7 +324,7 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.0.3',
+  versao: '2.1.0',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',
   supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
@@ -1628,12 +1628,10 @@ function modalRegistro(){
           <div class="discreto" style="text-align:center; font-size:11px">repetições</div></div>
       </div>
 
-      ${pronto ? `<button class="btn bloco" id="btn-analisar" style="margin-top:14px">
-        ${f.analisando ? 'Analisando…' : (a ? '↻ Analisar de novo' : '✨ Identificar exercício')}</button>` : ''}
-
       <div class="painel">
         <label for="reg-nome" style="margin-top:0">Exercício</label>
-        <input id="reg-nome" value="${esc(f.nome || '')}" placeholder="Identifique pela foto ou escreva">
+        <input id="reg-nome" value="${esc(f.nome || '')}" placeholder="Escreva o nome, se souber">
+        <p class="discreto" style="margin:6px 0 0">Se você escrever o nome aqui, a IA não troca: ela só confirma os músculos e comenta a técnica.</p>
         <label for="reg-grupo">Grupo muscular principal</label>
         <select id="reg-grupo">
           <option value="">Selecione</option>
@@ -1646,6 +1644,9 @@ function modalRegistro(){
         ${f.tecnica ? `<div class="recado" style="margin-top:12px"><strong>Técnica observada.</strong> ${esc(f.tecnica)}</div>` : ''}
         ${f.confianca ? `<p class="discreto" style="margin:8px 0 0">Reconhecimento: ${esc(f.confianca)}. Corrija o nome se não for esse o exercício.</p>` : ''}
       </div>
+
+      ${pronto ? `<button class="btn bloco" id="btn-analisar" style="margin-top:14px">
+        ${f.analisando ? 'Analisando…' : (a ? '↻ Analisar de novo' : '✨ Identificar pelas fotos')}</button>` : ''}
 
       <div class="medidas">
         <div class="medida"><b>${Math.round(c.volume)}</b><span>Volume (kg)</span></div>
@@ -1663,6 +1664,18 @@ function modalRegistro(){
     </div>
   </div></div>`;
 }
+
+/* Guarda o registro pela metade, para não perder foto nem número. */
+function guardarRascunho(f){
+  try{ localStorage.mtv_rascunho = JSON.stringify(f); }catch(e){}
+}
+function pegarRascunho(){
+  try{
+    const r = JSON.parse(localStorage.mtv_rascunho || 'null');
+    return (r && (r.fotos || []).length) || (r && r.nome) ? r : null;
+  }catch(e){ return null; }
+}
+function limparRascunho(){ try{ localStorage.removeItem('mtv_rascunho'); }catch(e){} }
 
 function lerFormRegistro(){
   const f = S.formRegistro; if (!f) return;
@@ -1712,6 +1725,8 @@ async function analisarRegistro(){
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({
         fotos:f.fotos,
+        nome_informado:f.nome || null,
+        observacao:f.observacoes || null,
         numeros:{carga:num(f.carga), series:num(f.series), repeticoes:num(f.reps)},
         pessoa:{idade:idadeDe(eu.nascimento), peso_kg:eu.peso_kg, altura_cm:eu.altura_cm,
                 condicoes:(eu.condicoes || []).map(condNome), descricao:eu.observacoes},
@@ -1722,17 +1737,21 @@ async function analisarRegistro(){
     });
     if (!r.ok) throw new Error('O serviço de IA não respondeu. Preencha o exercício à mão.');
     const d = await r.json();
+    const meuNome = (f.nome || '').trim();
     const doCatalogo = d.exercicio_id ? exPorId(d.exercicio_id) : null;
-    f.exercicio_id = doCatalogo ? doCatalogo.id : null;
-    f.nome = (doCatalogo && doCatalogo.nome) || d.exercicio_nome || f.nome || '';
-    f.grupo = (doCatalogo && doCatalogo.grupo) || d.grupo_principal || f.grupo || '';
-    f.aux = (doCatalogo && doCatalogo.secundarios && doCatalogo.secundarios.length)
-      ? doCatalogo.secundarios
-      : (d.grupos_auxiliares || []).filter(g => S.grupos.some(x => x.slug === g));
+    // o nome que você escreveu manda: a IA só preenche o que está vazio
+    f.exercicio_id = meuNome ? (f.exercicio_id || null) : (doCatalogo ? doCatalogo.id : null);
+    f.nome = meuNome || (doCatalogo && doCatalogo.nome) || d.exercicio_nome || '';
+    f.grupo = f.grupo || (doCatalogo && doCatalogo.grupo) || d.grupo_principal || '';
+    f.aux = (f.aux && f.aux.length) ? f.aux
+      : ((doCatalogo && doCatalogo.secundarios && doCatalogo.secundarios.length)
+          ? doCatalogo.secundarios
+          : (d.grupos_auxiliares || []).filter(g => S.grupos.some(x => x.slug === g)));
     f.tecnica = d.tecnica || '';
     f.confianca = d.confianca || '';
     f.analise = d;
-    toast(doCatalogo ? 'Reconhecido no catálogo.' : 'Exercício identificado.');
+    toast(meuNome ? 'Músculos e técnica preenchidos para o exercício que você informou.'
+                  : (doCatalogo ? 'Reconhecido no catálogo.' : 'Exercício identificado.'));
   }catch(e){ toast(e.message, true); }
   f.analisando = false; desenhar();
 }
@@ -1754,7 +1773,7 @@ async function salvarRegistro(){
       fotos:f.fotos, analise:f.analise || null
     }});
     await carregarRegistros();
-    S.formRegistro = null; desenhar(); toast('Registro salvo.');
+    limparRascunho(); S.formRegistro = null; desenhar(); toast('Registro salvo.');
   }catch(e){
     if (b){ b.disabled = false; b.textContent = 'Salvar registro'; }
     toast(e.message, true);
@@ -1958,10 +1977,26 @@ function ligarGeral(){
   q('.icone-btn[data-ex]', el => { S.detalhe = exPorId(el.dataset.ex); desenhar(); });
   q('.btn[data-fav]', el => alternarFavorito(el.dataset.fav));
   q('[data-video]', el => { alternarVideo(el.dataset.video); desenhar(); });
-  const fecharTudo = () => { S.detalhe = null; S.picker = false; S.formAluno = null; S.formEx = null;
-    S.sugestor = null; S.formRegistro = null; S.formMeta = null; desenhar(); };
+  const fecharTudo = () => {
+    if (S.formRegistro){
+      lerFormRegistro();
+      const f = S.formRegistro;
+      const temConteudo = f.fotos.length || f.nome || num(f.carga);
+      if (temConteudo && !f.id){
+        if (!confirm('Fechar o registro? O que você já preencheu fica guardado como rascunho.')) return;
+        guardarRascunho(f);
+      }
+    }
+    S.detalhe = null; S.picker = false; S.formAluno = null; S.formEx = null;
+    S.sugestor = null; S.formRegistro = null; S.formMeta = null; desenhar();
+  };
   q('[data-fechar-btn]', fecharTudo);
-  document.querySelectorAll('.tela').forEach(t => t.onclick = ev => { if (ev.target === t) fecharTudo(); });
+  // clicar fora só fecha janelas de leitura; formulário preenchido não se perde por um toque errado
+  document.querySelectorAll('.tela').forEach(t => t.onclick = ev => {
+    if (ev.target !== t) return;
+    if (S.formRegistro || S.formEx || S.formAluno || S.formMeta) return;
+    fecharTudo();
+  });
 
   // trocar senha
   const bs = $('#btn-senha');
@@ -1986,7 +2021,13 @@ function ligarGeral(){
 
 function ligarRegistro(q){
   q('[data-novo-registro]', () => {
-    S.formRegistro = {fotos:[], carga:'', series:'3', reps:'12', aux:[], nome:'', grupo:''};
+    const rascunho = pegarRascunho();
+    if (rascunho && confirm('Você tem um registro pela metade. Continuar de onde parou?')){
+      S.formRegistro = rascunho;
+    } else {
+      limparRascunho();
+      S.formRegistro = {fotos:[], carga:'', series:'3', reps:'12', aux:[], nome:'', grupo:''};
+    }
     desenhar();
   });
   q('[data-ver-registro]', el => {
