@@ -324,7 +324,7 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.1.0',
+  versao: '2.1.1',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',
   supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
@@ -1582,7 +1582,10 @@ function cardRegistro(r){
       <div class="cresce">
         <strong class="cond" style="font-size:18px">${esc(r.exercicio_nome)}</strong>
         <div class="discreto">${num(r.carga)} kg · ${r.series || 0} × ${r.repeticoes || 0}
-          · ${new Date(r.feito_em).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</div>
+          · ${new Date(r.feito_em).toDateString() === new Date().toDateString()
+              ? new Date(r.feito_em).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})
+              : new Date(r.feito_em).toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'}) + ' às ' +
+                new Date(r.feito_em).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</div>
         <div class="ficha">
           ${r.grupo_principal ? `<span class="selo forte">${esc(grupoNome(r.grupo_principal))}</span>` : ''}
           ${(r.grupos_auxiliares || []).map(g => `<span class="selo">${esc(grupoNome(g))}</span>`).join('')}
@@ -1617,6 +1620,10 @@ function modalRegistro(){
           <span class="discreto" style="font-size:11.5px">${f.enviando ? 'Enviando…' : '+ Foto'}</span></div>` : ''}
       </div>
       <input id="reg-arq" type="file" accept="image/*" multiple style="display:none">
+
+      <label for="reg-data" style="margin-top:16px">Quando foi o treino</label>
+      <input id="reg-data" type="datetime-local" value="${esc(f.quando || paraCampoData())}">
+      <p class="discreto" style="margin:6px 0 0">Já vem com a hora de agora. Mude se estiver registrando um treino de outro dia.</p>
 
       <label style="margin-top:16px">Carga, séries e repetições</label>
       <div class="numeros">
@@ -1665,6 +1672,17 @@ function modalRegistro(){
   </div></div>`;
 }
 
+/* O campo de data da tela trabalha na hora local; o banco guarda em UTC. */
+function paraCampoData(iso){
+  const d = iso ? new Date(iso) : new Date();
+  const z = v => String(v).padStart(2, '0');
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+function deCampoData(valor){
+  const d = valor ? new Date(valor) : new Date();
+  return isNaN(d) ? new Date().toISOString() : d.toISOString();
+}
+
 /* Guarda o registro pela metade, para não perder foto nem número. */
 function guardarRascunho(f){
   try{ localStorage.mtv_rascunho = JSON.stringify(f); }catch(e){}
@@ -1680,6 +1698,7 @@ function limparRascunho(){ try{ localStorage.removeItem('mtv_rascunho'); }catch(
 function lerFormRegistro(){
   const f = S.formRegistro; if (!f) return;
   const g = id => $(id) ? $(id).value : '';
+  if ($('#reg-data')) f.quando = g('#reg-data');
   if ($('#reg-carga')) f.carga = g('#reg-carga');
   if ($('#reg-series')) f.series = g('#reg-series');
   if ($('#reg-reps')) f.reps = g('#reg-reps');
@@ -1765,7 +1784,7 @@ async function salvarRegistro(){
   if (b){ b.disabled = true; b.textContent = 'Salvando…'; }
   try{
     await rpc('mtv_registro_salvar', {p_token:S.token, p_dados:{
-      id:f.id || null, exercicio_id:f.exercicio_id || null, exercicio_nome:f.nome,
+      id:f.id || null, feito_em:deCampoData(f.quando), exercicio_id:f.exercicio_id || null, exercicio_nome:f.nome,
       grupo_principal:f.grupo || null, grupos_auxiliares:f.aux || [],
       carga:num(f.carga), series:num(f.series), repeticoes:num(f.reps),
       volume:c.volume, forca_1rm:c.rm.toFixed(1), intensidade:c.intensidade.toFixed(1),
@@ -2026,14 +2045,14 @@ function ligarRegistro(q){
       S.formRegistro = rascunho;
     } else {
       limparRascunho();
-      S.formRegistro = {fotos:[], carga:'', series:'3', reps:'12', aux:[], nome:'', grupo:''};
+      S.formRegistro = {fotos:[], carga:'', series:'3', reps:'12', aux:[], nome:'', grupo:'', quando:paraCampoData()};
     }
     desenhar();
   });
   q('[data-ver-registro]', el => {
     const r = S.registros.find(x => x.id === el.dataset.verRegistro);
     if (!r) return;
-    S.formRegistro = {id:r.id, fotos:(r.fotos || []).slice(), carga:r.carga ?? '', series:r.series ?? '',
+    S.formRegistro = {id:r.id, quando:paraCampoData(r.feito_em), fotos:(r.fotos || []).slice(), carga:r.carga ?? '', series:r.series ?? '',
       reps:r.repeticoes ?? '', nome:r.exercicio_nome, grupo:r.grupo_principal || '',
       aux:(r.grupos_auxiliares || []).slice(), tecnica:r.tecnica || '',
       observacoes:r.observacoes || '', exercicio_id:r.exercicio_id || null};
