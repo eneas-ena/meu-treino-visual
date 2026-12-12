@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#12161C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -33,6 +33,8 @@
   --sombra:0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
 }
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body,button,a,.cartao,.item,.chip,.card-ex{touch-action:manipulation}
 html,body{margin:0;padding:0}
 body{
   background:var(--bg); color:var(--ink);
@@ -247,6 +249,41 @@ li{margin:5px 0}
 .cronometro.alerta{color:var(--accent); animation:pisca .8s ease-in-out infinite}
 @keyframes pisca{50%{opacity:.3}}
 
+/* ---------- registro e evolução ---------- */
+.btn.grande{padding:20px; font-size:17px; border-radius:16px}
+.faixa-versao{
+  background:var(--accent); color:var(--accent-ink); padding:10px 16px;
+  display:flex; align-items:center; gap:10px; font-size:13.5px; font-weight:500;
+}
+.faixa-versao button{
+  margin-left:auto; border:0; border-radius:9px; padding:7px 13px; cursor:pointer;
+  background:var(--accent-ink); color:var(--accent); font-weight:600; font-size:13px;
+}
+.fotos-reg{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px}
+.fotos-reg>div{aspect-ratio:1/1; border-radius:11px; overflow:hidden; background:var(--surface2);
+  border:1px solid var(--line); position:relative}
+.fotos-reg img{width:100%; height:100%; object-fit:cover; display:block}
+.fotos-reg .tirar{
+  position:absolute; top:4px; right:4px; width:24px; height:24px; border-radius:50%;
+  border:0; background:rgba(0,0,0,.6); color:#fff; font-size:13px; cursor:pointer; line-height:1;
+}
+.numeros{display:grid; grid-template-columns:repeat(3,1fr); gap:8px}
+.numeros input{font-size:20px; font-family:'Barlow Condensed'; font-weight:600; text-align:center; padding:14px 6px}
+.painel{background:var(--surface2); border:1px solid var(--line); border-radius:13px; padding:14px; margin-top:12px}
+.medidas{display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-top:10px}
+.medida{background:var(--surface); border:1px solid var(--line); border-radius:11px; padding:10px 12px}
+.medida b{display:block; font-family:'Barlow Condensed'; font-weight:700; font-size:23px; line-height:1.1}
+.medida span{font-size:11.5px; color:var(--texto2)}
+.graf{width:100%; height:auto; display:block; margin-top:10px; overflow:visible}
+.graf .eixo{stroke:var(--line); stroke-width:1}
+.graf .barra{fill:var(--accent)}
+.graf .linha{fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linejoin:round; stroke-linecap:round}
+.graf .ponto{fill:var(--accent)}
+.graf text{fill:var(--texto2); font-family:'Inter',sans-serif; font-size:9px}
+.graf .valor{fill:var(--ink); font-weight:600; font-size:9.5px}
+.barra-meta{height:9px; border-radius:999px; background:var(--surface2); overflow:hidden; margin-top:7px; border:1px solid var(--line)}
+.barra-meta>div{height:100%; background:var(--accent); border-radius:999px}
+
 /* ---------- lista ---------- */
 .item{
   display:flex; gap:11px; align-items:center; padding:10px;
@@ -286,10 +323,10 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '1.10.0',
+  versao: '2.0.0',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
-  supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',   // v1.9.1: projeto quiz-biblico
-  supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
+  supabaseUrl: 'https://attyhnudqfblvtyjcmyt.supabase.co',
+  supabaseKey: 'sb_publishable_m2GHgT2iOnzi2gycA9Gshw_gVQo53qo',
   iaUrl: 'https://meu-treino.eneaspr.workers.dev'   // Worker que gera a sugestão por IA
 };
 
@@ -314,7 +351,9 @@ const S = {
   alunoSel:null, editor:null, sessao:null, cronometro:null,
   filtro:{busca:'', grupo:'', local:'', equip:'', nivel:'', sofavs:false},
   diaSel:new Date().getDay(), detalhe:null, picker:false, formAluno:null, formEx:null, videoAtivo:null,
-  sugestor:null
+  sugestor:null,
+  registros:[], metas:[], periodo:'semana', exGrafico:'', formRegistro:null, formMeta:null,
+  novaVersao:null
 };
 
 /* ---------- utilidades ---------- */
@@ -519,11 +558,26 @@ async function carregarAluno(){
     rpc('mtv_historico', {p_token:S.token}),
     rpc('mtv_favoritos_listar', {p_token:S.token})
   ]);
-  S.treinos = tr || []; S.historico = hi || []; S.favoritos = fa || [];
+  S.treinos = Array.isArray(tr) ? tr : [];
+  S.historico = Array.isArray(hi) ? hi : [];
+  S.favoritos = Array.isArray(fa) ? fa : [];
 }
 async function carregarAdmin(){
-  S.alunos = await rpc('mtv_alunos', {p_token:S.token}) || [];
-  S.meusTreinos = await rpc('mtv_treinos_listar', {p_token:S.token, p_aluno:S.user.id}) || [];
+  const [al, meus] = await Promise.all([
+    rpc('mtv_alunos', {p_token:S.token}),
+    rpc('mtv_treinos_listar', {p_token:S.token, p_aluno:S.user.id})
+  ]);
+  S.alunos = Array.isArray(al) ? al : [];
+  S.meusTreinos = Array.isArray(meus) ? meus : [];
+  await carregarRegistros();
+}
+async function carregarRegistros(){
+  const [reg, met] = await Promise.all([
+    rpc('mtv_registros_listar', {p_token:S.token, p_dias:400}),
+    rpc('mtv_metas_listar', {p_token:S.token})
+  ]);
+  S.registros = Array.isArray(reg) ? reg : [];
+  S.metas = Array.isArray(met) ? met : [];
 }
 
 async function iniciar(){
@@ -534,7 +588,7 @@ async function iniciar(){
     S.token = t;
     S.user = await rpc('mtv_sessao', {p_token:t});
     await carregarCatalogo();
-    if (S.user.papel === 'admin'){ S.tela = 'alunos'; await carregarAdmin(); }
+    if (S.user.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
     else { S.tela = 'treino'; await carregarAluno(); }
   }catch(e){
     localStorage.removeItem('mtv_token'); S.token = null; S.user = null;
@@ -549,7 +603,7 @@ async function entrar(email, senha, botao){
     S.token = r.token; localStorage.mtv_token = r.token;
     S.user = {id:r.id, nome:r.nome, email:r.email, papel:r.papel};
     await carregarCatalogo();
-    if (r.papel === 'admin'){ S.tela = 'alunos'; await carregarAdmin(); }
+    if (r.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
     else { S.tela = 'treino'; await carregarAluno(); }
     desenhar();
   }catch(e){
@@ -576,14 +630,16 @@ function desenhar(){
   const telas = {
     inicio:telaInicio, exercicios:telaExercicios, treino:telaMeuTreino,
     historico:telaHistorico, perfil:telaPerfil,
-    alunos:telaAlunos, biblioteca:telaBiblioteca, montar:telaMontar, meutreino:telaMeuTreino
+    alunos:telaAlunos, biblioteca:telaBiblioteca, montar:telaMontar, meutreino:telaMeuTreino,
+    registro:telaRegistro, evolucao:telaEvolucao
   };
   if (S.user.papel !== 'admin') S.tela = 'treino';   // aluno só acessa o próprio treino
   document.body.classList.toggle('sem-menu', S.user.papel !== 'admin');
   const corpo = (telas[S.tela] || telaInicio)();
-  r.innerHTML = `${cabecalho()}<main>${corpo}</main>${navegacao()}
+  r.innerHTML = `${cabecalho()}${avisoVersao()}<main>${corpo}</main>${navegacao()}
     ${S.detalhe ? modalDetalhe() : ''}${S.picker ? modalPicker() : ''}
-    ${S.formAluno ? modalAluno() : ''}${S.formEx ? modalExercicio() : ''}${S.sugestor ? modalSugestor() : ''}`;
+    ${S.formAluno ? modalAluno() : ''}${S.formEx ? modalExercicio() : ''}${S.sugestor ? modalSugestor() : ''}
+    ${S.formRegistro ? modalRegistro() : ''}${S.formMeta ? modalMeta() : ''}`;
   ligarGeral();
 }
 
@@ -592,7 +648,6 @@ function cabecalho(){
     <div class="marca">${esc(CFG.nome)}<span>${S.user.papel === 'admin' ? 'Professor' : 'Aluno'} · v${CFG.versao}</span></div>
     <div class="dir">
       <button class="icone-btn" data-tema-toggle title="Alternar claro e escuro">${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button>
-      <button class="icone-btn" data-atualizar title="Atualizar app">⟳</button>
       <button class="icone-btn" data-sair title="Sair">⏻</button>
     </div>
   </header>`;
@@ -601,7 +656,7 @@ function cabecalho(){
 function navegacao(){
   if (S.user.papel !== 'admin') return '';   // aluno não tem outras abas
   const itens = S.user.papel === 'admin'
-    ? [['alunos','👥','Alunos'],['biblioteca','🏋️','Exercícios'],['montar','📋','Treinos'],['meutreino','🏃','Meu treino'],['historico','📈','Histórico'],['perfil','👤','Perfil']]
+    ? [['registro','📷','Registrar'],['evolucao','📈','Evolução'],['montar','📋','Treinos'],['alunos','👥','Alunos'],['biblioteca','🏋️','Exercícios'],['perfil','👤','Perfil']]
     : [['inicio','🏠','Início'],['exercicios','🏋️','Exercícios'],['treino','📋','Treino'],['historico','📈','Histórico'],['perfil','👤','Perfil']];
   return `<nav class="rodape-nav">${itens.map(([id,ic,nome]) =>
     `<button data-ir="${id}" ${S.tela === id ? 'aria-current="page"' : ''}><i>${ic}</i>${nome}</button>`).join('')}</nav>`;
@@ -621,7 +676,7 @@ function telaLogin(){
       <button class="btn bloco" id="btn-entrar" style="margin-top:16px">Entrar</button>
     </div>
     <div class="linha" style="justify-content:space-between; margin-top:14px">
-      <span class="discreto">Versão ${CFG.versao} · <button class="btn fantasma pequeno" data-atualizar style="display:inline;padding:4px 6px">Atualizar app</button></span>
+      <span class="discreto">Versão ${CFG.versao}</span>
       <button class="icone-btn" data-tema-toggle>${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button>
     </div>
   </div></div>`;
@@ -827,9 +882,17 @@ function telaPerfil(){
       <button class="icone-btn" data-tema-toggle>${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button></div>
   </div>
 
+  ${S.user.papel === 'admin' ? `
   <div class="cartao pad" style="margin-top:12px">
-    <div class="entre"><div><strong>Atualizar app</strong><div class="discreto">Busca a versão mais nova</div></div>
-      <button class="btn secundario pequeno" data-atualizar>Atualizar</button></div>
+    <h3>Outras telas</h3>
+    <button class="btn secundario bloco" data-ir="meutreino" style="margin-top:10px">🏃 Meu treino programado</button>
+    <button class="btn secundario bloco" data-ir="historico" style="margin-top:8px">🗂️ Histórico de sessões</button>
+  </div>` : ''}
+
+  <div class="cartao pad" style="margin-top:12px">
+    <div class="entre"><div><strong>Atualizar app</strong>
+      <div class="discreto">Limpa o cache e recarrega a versão publicada</div></div></div>
+    <button class="btn secundario bloco" data-atualizar style="margin-top:10px">↻ Atualizar agora</button>
   </div>
 
   <button class="btn perigo bloco" data-sair style="margin-top:12px">Sair da conta</button>
@@ -1379,9 +1442,8 @@ async function sugestaoIA(aluno, opcoes){
     .map(e => ({id:e.id, nome:e.nome, grupo:e.grupo, dificuldade:e.dificuldade, equipamentos:e.equipamentos}));
   const r = await fetch(CFG.iaUrl, {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({token:S.token, aluno:resumo, opcoes, exercicios:catalogo})
+    body:JSON.stringify({aluno:resumo, opcoes, exercicios:catalogo})
   });
-  if (r.status === 401) throw new Error('Sua entrada expirou. Saia da conta e entre de novo para usar a IA.');
   if (!r.ok) throw new Error('O serviço de IA não respondeu. Use o rascunho por regras.');
   const dado = await r.json();
   const validos = (dado.itens || []).filter(i => exPorId(i.exercicio_id)).slice(0, opcoes.qtd);
@@ -1417,6 +1479,435 @@ function modalPicker(){
   </div></div>`;
 }
 
+
+/* ============================================================
+   VERSÃO PUBLICADA — aviso e atualização
+   ============================================================ */
+function avisoVersao(){
+  if (!S.novaVersao) return '';
+  return `<div class="faixa-versao">Versão ${esc(S.novaVersao)} disponível (você está na ${CFG.versao}).
+    <button data-atualizar>Atualizar agora</button></div>`;
+}
+async function checarVersao(){
+  try{
+    const r = await fetch(location.pathname + '?checar=' + Date.now(), {cache:'no-store'});
+    if (!r.ok) return;
+    const texto = await r.text();
+    const m = texto.match(/versao:\s*'([\d.]+)'/);
+    if (m && m[1] !== CFG.versao){ S.novaVersao = m[1]; if (S.user) desenhar(); }
+  }catch(e){ /* sem rede: segue com a versão que está rodando */ }
+}
+async function atualizarApp(){
+  try{
+    if (window.caches){ const chaves = await caches.keys(); await Promise.all(chaves.map(k => caches.delete(k))); }
+    if (navigator.serviceWorker){
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister()));
+    }
+  }catch(e){ /* nada a limpar */ }
+  location.replace(location.pathname + '?v=' + Date.now());
+}
+
+/* ============================================================
+   REGISTRO REAL DO TREINO
+   As contas são feitas aqui, no app, sempre do mesmo jeito.
+   A IA entra só para reconhecer o exercício e comentar a técnica.
+   ============================================================ */
+const MET_FORCA = 5;   // musculação vigorosa, pelo Compêndio de Atividades Físicas
+
+function num(v){ const x = parseFloat(String(v ?? '').replace(',', '.')); return isFinite(x) ? x : 0; }
+function meuCadastro(){ return S.alunos.find(a => a.id === S.user.id) || {}; }
+
+function calcular(carga, series, reps, pesoKg){
+  const volume = carga * series * reps;
+  const rm = reps > 0 ? carga * (1 + reps / 30) : carga;          // Epley
+  const intensidade = rm > 0 ? (carga / rm) * 100 : 0;
+  const minutos = Math.max(1, series * 2);   // série mais o descanso entre elas
+  const calorias = Math.round(MET_FORCA * 3.5 * (pesoKg || 75) / 200 * minutos);
+  return {volume, rm, intensidade, calorias};
+}
+
+function telaRegistro(){
+  const hoje = new Date().toDateString();
+  const doDia = S.registros.filter(r => new Date(r.feito_em).toDateString() === hoje);
+  const antes = S.registros.filter(r => new Date(r.feito_em).toDateString() !== hoje).slice(0, 12);
+  const soma = doDia.reduce((a, r) => ({
+    v:a.v + num(r.volume), c:a.c + num(r.calorias), s:a.s + num(r.series)}), {v:0, c:0, s:0});
+
+  return `
+  <div class="sec-titulo"><h2>Registrar</h2>
+    <span class="discreto">${new Date().toLocaleDateString('pt-BR')}</span></div>
+  <button class="btn bloco grande" data-novo-registro>📷 Registrar exercício</button>
+
+  ${doDia.length ? `
+    <div class="grade3" style="margin-top:14px; text-align:center">
+      <div class="cartao pad"><div class="contagem" style="font-size:30px">${doDia.length}</div><span class="discreto">exercícios</span></div>
+      <div class="cartao pad"><div class="contagem" style="font-size:30px">${Math.round(soma.v)}</div><span class="discreto">kg de volume</span></div>
+      <div class="cartao pad"><div class="contagem" style="font-size:30px">${soma.c}</div><span class="discreto">kcal estimadas</span></div>
+    </div>
+    <div class="sec-titulo"><h3>Hoje</h3></div>
+    ${doDia.map(cardRegistro).join('')}`
+  : `<div class="cartao vazio-msg" style="margin-top:14px"><span class="emoji">📷</span>
+      <strong>Nada registrado hoje</strong>
+      <p class="discreto">Tire de 1 a 3 fotos se executando o exercício e informe carga, séries e repetições.</p></div>`}
+
+  ${antes.length ? `<div class="sec-titulo"><h3>Antes de hoje</h3>
+    <button class="btn fantasma pequeno" data-ir="evolucao">Ver evolução</button></div>
+    ${antes.map(cardRegistro).join('')}` : ''}
+  ${avisoSaude()}`;
+}
+
+function cardRegistro(r){
+  const foto = (r.fotos || [])[0];
+  return `<div class="cartao pad" style="margin-bottom:10px">
+    <div class="linha" style="align-items:flex-start">
+      <div class="mini" style="flex:0 0 56px; height:56px; border-radius:9px; overflow:hidden; background:var(--surface2)">
+        ${foto ? `<img src="${esc(foto)}" alt="" style="width:100%;height:100%;object-fit:cover">`
+               : '<div style="display:grid;place-items:center;height:100%">🏋️</div>'}</div>
+      <div class="cresce">
+        <strong class="cond" style="font-size:18px">${esc(r.exercicio_nome)}</strong>
+        <div class="discreto">${num(r.carga)} kg · ${r.series || 0} × ${r.repeticoes || 0}
+          · ${new Date(r.feito_em).toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'})}</div>
+        <div class="ficha">
+          ${r.grupo_principal ? `<span class="selo forte">${esc(grupoNome(r.grupo_principal))}</span>` : ''}
+          ${(r.grupos_auxiliares || []).map(g => `<span class="selo">${esc(grupoNome(g))}</span>`).join('')}
+        </div>
+      </div>
+      <button class="icone-btn" data-ver-registro="${r.id}" title="Detalhes">👁️</button>
+    </div>
+    <div class="medidas">
+      <div class="medida"><b>${Math.round(num(r.volume))}</b><span>Volume (kg)</span></div>
+      <div class="medida"><b>${num(r.forca_1rm).toFixed(1)}</b><span>Força estimada (kg)</span></div>
+      <div class="medida"><b>${Math.round(num(r.intensidade))}%</b><span>Intensidade da carga</span></div>
+      <div class="medida"><b>${r.calorias || 0}</b><span>Perda calórica estimada</span></div>
+    </div>
+    ${r.tecnica ? `<div class="recado" style="margin-top:10px"><strong>Técnica observada.</strong> ${esc(r.tecnica)}</div>` : ''}
+  </div>`;
+}
+
+function modalRegistro(){
+  const f = S.formRegistro, a = f.analise;
+  const pronto = f.fotos.length > 0;
+  const c = calcular(num(f.carga), num(f.series), num(f.reps), num(meuCadastro().peso_kg));
+  return `<div class="tela" data-fechar><div class="folha">
+    <div class="cabeca"><h3 style="flex:1">${f.id ? 'Registro' : 'Registrar exercício'}</h3>
+      <button class="icone-btn" data-fechar-btn>✕</button></div>
+    <div class="conteudo">
+      <label>Fotos (1 a 3, você executando o movimento)</label>
+      <div class="fotos-reg">
+        ${f.fotos.map((u, i) => `<div><img src="${esc(u)}" alt="">
+          <button class="tirar" data-tirar-foto="${i}">✕</button></div>`).join('')}
+        ${f.fotos.length < 3 ? `<div id="zona-reg" class="zona" style="min-height:0; aspect-ratio:1/1">
+          <span class="discreto" style="font-size:11.5px">${f.enviando ? 'Enviando…' : '+ Foto'}</span></div>` : ''}
+      </div>
+      <input id="reg-arq" type="file" accept="image/*" capture="environment" multiple style="display:none">
+
+      <label style="margin-top:16px">Carga, séries e repetições</label>
+      <div class="numeros">
+        <div><input id="reg-carga" type="number" inputmode="decimal" step="0.5" value="${esc(f.carga)}" placeholder="kg">
+          <div class="discreto" style="text-align:center; font-size:11px">carga (kg)</div></div>
+        <div><input id="reg-series" type="number" inputmode="numeric" value="${esc(f.series)}" placeholder="séries">
+          <div class="discreto" style="text-align:center; font-size:11px">séries</div></div>
+        <div><input id="reg-reps" type="number" inputmode="numeric" value="${esc(f.reps)}" placeholder="reps">
+          <div class="discreto" style="text-align:center; font-size:11px">repetições</div></div>
+      </div>
+
+      ${pronto ? `<button class="btn bloco" id="btn-analisar" style="margin-top:14px">
+        ${f.analisando ? 'Analisando…' : (a ? '↻ Analisar de novo' : '✨ Identificar exercício')}</button>` : ''}
+
+      <div class="painel">
+        <label for="reg-nome" style="margin-top:0">Exercício</label>
+        <input id="reg-nome" value="${esc(f.nome || '')}" placeholder="Identifique pela foto ou escreva">
+        <label for="reg-grupo">Grupo muscular principal</label>
+        <select id="reg-grupo">
+          <option value="">Selecione</option>
+          ${S.grupos.map(g => `<option value="${g.slug}" ${f.grupo === g.slug ? 'selected' : ''}>${esc(g.nome)}</option>`).join('')}
+        </select>
+        <label for="reg-aux">Grupos auxiliares</label>
+        <select id="reg-aux" multiple size="4">
+          ${S.grupos.map(g => `<option value="${g.slug}" ${(f.aux || []).includes(g.slug) ? 'selected' : ''}>${esc(g.nome)}</option>`).join('')}
+        </select>
+        ${f.tecnica ? `<div class="recado" style="margin-top:12px"><strong>Técnica observada.</strong> ${esc(f.tecnica)}</div>` : ''}
+        ${f.confianca ? `<p class="discreto" style="margin:8px 0 0">Reconhecimento: ${esc(f.confianca)}. Corrija o nome se não for esse o exercício.</p>` : ''}
+      </div>
+
+      <div class="medidas">
+        <div class="medida"><b>${Math.round(c.volume)}</b><span>Volume (kg)</span></div>
+        <div class="medida"><b>${c.rm.toFixed(1)}</b><span>Força estimada (kg)</span></div>
+        <div class="medida"><b>${Math.round(c.intensidade)}%</b><span>Intensidade da carga</span></div>
+        <div class="medida"><b>${c.calorias}</b><span>Perda calórica estimada</span></div>
+      </div>
+      <p class="discreto" style="margin:8px 0 0">Força e calorias são estimativas de fórmula, não medições.</p>
+
+      <label for="reg-obs">Observação</label>
+      <input id="reg-obs" value="${esc(f.observacoes || '')}" placeholder="Ex.: senti o ombro na última série">
+
+      <button class="btn bloco" id="btn-salvar-registro" style="margin-top:16px">Salvar registro</button>
+      ${f.id ? `<button class="btn perigo bloco" data-excluir-registro="${f.id}" style="margin-top:10px">Excluir registro</button>` : ''}
+    </div>
+  </div></div>`;
+}
+
+function lerFormRegistro(){
+  const f = S.formRegistro; if (!f) return;
+  const g = id => $(id) ? $(id).value : '';
+  if ($('#reg-carga')) f.carga = g('#reg-carga');
+  if ($('#reg-series')) f.series = g('#reg-series');
+  if ($('#reg-reps')) f.reps = g('#reg-reps');
+  if ($('#reg-nome')) f.nome = g('#reg-nome');
+  if ($('#reg-grupo')) f.grupo = g('#reg-grupo');
+  if ($('#reg-obs')) f.observacoes = g('#reg-obs');
+  if ($('#reg-aux')) f.aux = Array.from($('#reg-aux').selectedOptions).map(o => o.value);
+}
+
+async function enviarFotoRegistro(arquivos){
+  const f = S.formRegistro;
+  const lista = Array.from(arquivos || []).slice(0, 3 - f.fotos.length);
+  if (!lista.length) return;
+  lerFormRegistro();
+  f.enviando = true; desenhar();
+  for (const arquivo of lista){
+    if (!/^image\//.test(arquivo.type)){ toast('Escolha arquivos de imagem.', true); continue; }
+    try{
+      const blob = await redimensionar(arquivo, 1000);
+      const nome = 'registro-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '.jpg';
+      const r = await fetch(`${CFG.supabaseUrl}/storage/v1/object/${CFG.bucket}/${nome}`, {
+        method:'POST',
+        headers:{apikey:CFG.supabaseKey, Authorization:'Bearer ' + CFG.supabaseKey,
+                 'Content-Type':'image/jpeg', 'x-upsert':'true'},
+        body: blob
+      });
+      if (!r.ok) throw new Error('Não foi possível enviar a foto.');
+      f.fotos.push(`${CFG.supabaseUrl}/storage/v1/object/public/${CFG.bucket}/${nome}`);
+    }catch(e){ toast(e.message, true); }
+  }
+  f.enviando = false; desenhar();
+}
+
+async function analisarRegistro(){
+  const f = S.formRegistro;
+  lerFormRegistro();
+  if (!f.fotos.length) return toast('Tire pelo menos uma foto.', true);
+  if (!CFG.iaUrl) return toast('A identificação por IA precisa do Worker configurado.', true);
+  f.analisando = true; desenhar();
+  try{
+    const eu = meuCadastro();
+    const r = await fetch(CFG.iaUrl.replace(/\/$/, '') + '/analise', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        fotos:f.fotos,
+        numeros:{carga:num(f.carga), series:num(f.series), repeticoes:num(f.reps)},
+        pessoa:{idade:idadeDe(eu.nascimento), peso_kg:eu.peso_kg, altura_cm:eu.altura_cm,
+                condicoes:(eu.condicoes || []).map(condNome), descricao:eu.observacoes},
+        catalogo:S.exercicios.map(e => ({id:e.id, nome:e.nome, grupo:e.grupo,
+                 secundarios:e.secundarios, equipamentos:e.equipamentos})),
+        grupos:S.grupos.map(g => g.slug)
+      })
+    });
+    if (!r.ok) throw new Error('O serviço de IA não respondeu. Preencha o exercício à mão.');
+    const d = await r.json();
+    const doCatalogo = d.exercicio_id ? exPorId(d.exercicio_id) : null;
+    f.exercicio_id = doCatalogo ? doCatalogo.id : null;
+    f.nome = (doCatalogo && doCatalogo.nome) || d.exercicio_nome || f.nome || '';
+    f.grupo = (doCatalogo && doCatalogo.grupo) || d.grupo_principal || f.grupo || '';
+    f.aux = (doCatalogo && doCatalogo.secundarios && doCatalogo.secundarios.length)
+      ? doCatalogo.secundarios
+      : (d.grupos_auxiliares || []).filter(g => S.grupos.some(x => x.slug === g));
+    f.tecnica = d.tecnica || '';
+    f.confianca = d.confianca || '';
+    f.analise = d;
+    toast(doCatalogo ? 'Reconhecido no catálogo.' : 'Exercício identificado.');
+  }catch(e){ toast(e.message, true); }
+  f.analisando = false; desenhar();
+}
+
+async function salvarRegistro(){
+  const f = S.formRegistro;
+  lerFormRegistro();
+  if (!f.nome) return toast('Informe o nome do exercício.', true);
+  const c = calcular(num(f.carga), num(f.series), num(f.reps), num(meuCadastro().peso_kg));
+  const b = $('#btn-salvar-registro');
+  if (b){ b.disabled = true; b.textContent = 'Salvando…'; }
+  try{
+    await rpc('mtv_registro_salvar', {p_token:S.token, p_dados:{
+      id:f.id || null, exercicio_id:f.exercicio_id || null, exercicio_nome:f.nome,
+      grupo_principal:f.grupo || null, grupos_auxiliares:f.aux || [],
+      carga:num(f.carga), series:num(f.series), repeticoes:num(f.reps),
+      volume:c.volume, forca_1rm:c.rm.toFixed(1), intensidade:c.intensidade.toFixed(1),
+      calorias:c.calorias, tecnica:f.tecnica || null, observacoes:f.observacoes || null,
+      fotos:f.fotos, analise:f.analise || null
+    }});
+    await carregarRegistros();
+    S.formRegistro = null; desenhar(); toast('Registro salvo.');
+  }catch(e){
+    if (b){ b.disabled = false; b.textContent = 'Salvar registro'; }
+    toast(e.message, true);
+  }
+}
+
+/* ============================================================
+   EVOLUÇÃO
+   ============================================================ */
+const PERIODOS = {semana:['Semana', 7], mes:['Mês', 30], trimestre:['3 meses', 90], tudo:['Tudo', 4000]};
+
+function registrosDoPeriodo(){
+  const dias = PERIODOS[S.periodo][1];
+  const corte = Date.now() - dias * 86400000;
+  return S.registros.filter(r => new Date(r.feito_em).getTime() >= corte);
+}
+
+function telaEvolucao(){
+  const lista = registrosDoPeriodo();
+  const dias = new Set(lista.map(r => new Date(r.feito_em).toDateString()));
+  const soma = lista.reduce((a, r) => ({
+    v:a.v + num(r.volume), c:a.c + num(r.calorias), s:a.s + num(r.series)}), {v:0, c:0, s:0});
+
+  const nomes = [...new Set(S.registros.map(r => r.exercicio_nome))].sort();
+  const alvo = S.exGrafico || nomes[0] || '';
+  const serie = S.registros
+    .filter(r => r.exercicio_nome === alvo)
+    .sort((a, b) => new Date(a.feito_em) - new Date(b.feito_em))
+    .map(r => ({rotulo:new Date(r.feito_em).toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'}),
+                valor:num(r.carga)}));
+
+  return `
+  <h2>Evolução</h2>
+  <div class="chips">${Object.entries(PERIODOS).map(([k, v]) =>
+    `<button class="chip ${S.periodo === k ? 'on' : ''}" data-periodo="${k}">${v[0]}</button>`).join('')}</div>
+
+  ${lista.length ? `
+  <div class="grade2" style="margin-top:6px; text-align:center">
+    <div class="cartao pad"><div class="contagem" style="font-size:32px">${dias.size}</div><span class="discreto">dias de treino</span></div>
+    <div class="cartao pad"><div class="contagem" style="font-size:32px">${lista.length}</div><span class="discreto">exercícios</span></div>
+    <div class="cartao pad"><div class="contagem" style="font-size:32px">${(soma.v / 1000).toFixed(1)}t</div><span class="discreto">volume total</span></div>
+    <div class="cartao pad"><div class="contagem" style="font-size:32px">${soma.c}</div><span class="discreto">kcal estimadas</span></div>
+  </div>
+
+  <div class="cartao pad" style="margin-top:12px">
+    <h3>Volume por semana</h3>
+    <p class="discreto">Carga × séries × repetições, somando tudo o que você registrou.</p>
+    ${grafBarras(volumePorSemana(), 'kg')}
+  </div>
+
+  <div class="cartao pad" style="margin-top:12px">
+    <h3>Carga por exercício</h3>
+    <select data-ex-grafico style="margin-top:8px">
+      ${nomes.map(nm => `<option ${nm === alvo ? 'selected' : ''}>${esc(nm)}</option>`).join('')}
+    </select>
+    ${serie.length > 1 ? grafLinha(serie, 'kg')
+      : `<p class="discreto" style="margin-top:10px">Registre esse exercício mais de uma vez para ver a linha de evolução.</p>`}
+  </div>`
+  : `<div class="cartao vazio-msg" style="margin-top:14px"><span class="emoji">📈</span>
+      <strong>Sem registros nesse período</strong>
+      <p class="discreto">Registre seus exercícios na aba Registrar e a evolução aparece aqui.</p></div>`}
+
+  <div class="sec-titulo"><h3>Metas</h3>
+    <button class="btn pequeno" data-nova-meta>+ Meta</button></div>
+  ${S.metas.length ? S.metas.map(cardMeta).join('')
+    : `<div class="cartao pad"><p class="discreto" style="margin:0">Nenhuma meta definida. Dá para acompanhar treinos por semana, volume semanal e carga alvo por exercício.</p></div>`}
+  ${avisoSaude()}`;
+}
+
+function volumePorSemana(){
+  const semanas = {};
+  const dias = PERIODOS[S.periodo][1];
+  const corte = Date.now() - Math.min(dias, 84) * 86400000;
+  S.registros.filter(r => new Date(r.feito_em).getTime() >= corte).forEach(r => {
+    const d = new Date(r.feito_em);
+    const seg = new Date(d); seg.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const chave = seg.toLocaleDateString('pt-BR', {day:'2-digit', month:'2-digit'});
+    semanas[chave] = (semanas[chave] || 0) + num(r.volume);
+  });
+  return Object.entries(semanas).map(([rotulo, valor]) => ({rotulo, valor})).slice(-8);
+}
+
+function grafBarras(dados, unidade){
+  if (!dados.length) return '<p class="discreto">Sem dados ainda.</p>';
+  const L = 320, A = 150, base = A - 24, topo = 16;
+  const maior = Math.max(...dados.map(d => d.valor), 1);
+  const larg = L / dados.length;
+  return `<svg class="graf" viewBox="0 0 ${L} ${A}" role="img" aria-label="Gráfico de barras">
+    <line class="eixo" x1="0" y1="${base}" x2="${L}" y2="${base}"></line>
+    ${dados.map((d, i) => {
+      const h = Math.max(2, (d.valor / maior) * (base - topo));
+      const x = i * larg + larg * 0.18, w = larg * 0.64;
+      return `<rect class="barra" x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="3"></rect>
+        <text class="valor" x="${(x + w / 2).toFixed(1)}" y="${(base - h - 4).toFixed(1)}" text-anchor="middle">${Math.round(d.valor)}</text>
+        <text x="${(x + w / 2).toFixed(1)}" y="${base + 12}" text-anchor="middle">${esc(d.rotulo)}</text>`;
+    }).join('')}
+  </svg><p class="discreto" style="margin:4px 0 0">em ${unidade}</p>`;
+}
+
+function grafLinha(dados, unidade){
+  const L = 320, A = 150, base = A - 24, topo = 16;
+  const pontos = dados.slice(-12);
+  const maior = Math.max(...pontos.map(d => d.valor), 1);
+  const menor = Math.min(...pontos.map(d => d.valor), 0);
+  const faixa = Math.max(1, maior - menor);
+  const px = i => pontos.length === 1 ? L / 2 : 14 + i * ((L - 28) / (pontos.length - 1));
+  const py = v => base - ((v - menor) / faixa) * (base - topo);
+  const caminho = pontos.map((d, i) => `${i ? 'L' : 'M'}${px(i).toFixed(1)},${py(d.valor).toFixed(1)}`).join(' ');
+  return `<svg class="graf" viewBox="0 0 ${L} ${A}" role="img" aria-label="Gráfico de linha">
+    <line class="eixo" x1="0" y1="${base}" x2="${L}" y2="${base}"></line>
+    <path class="linha" d="${caminho}"></path>
+    ${pontos.map((d, i) => `<circle class="ponto" cx="${px(i).toFixed(1)}" cy="${py(d.valor).toFixed(1)}" r="3.5"></circle>
+      <text class="valor" x="${px(i).toFixed(1)}" y="${(py(d.valor) - 7).toFixed(1)}" text-anchor="middle">${d.valor}</text>
+      <text x="${px(i).toFixed(1)}" y="${base + 12}" text-anchor="middle">${esc(d.rotulo)}</text>`).join('')}
+  </svg><p class="discreto" style="margin:4px 0 0">em ${unidade}</p>`;
+}
+
+const TIPOS_META = {
+  treinos_semana:'Treinos por semana',
+  volume_semana:'Volume por semana (kg)',
+  carga_exercicio:'Carga alvo no exercício'
+};
+
+function progressoMeta(m){
+  const semana = Date.now() - 7 * 86400000;
+  const daSemana = S.registros.filter(r => new Date(r.feito_em).getTime() >= semana);
+  if (m.tipo === 'treinos_semana')
+    return new Set(daSemana.map(r => new Date(r.feito_em).toDateString())).size;
+  if (m.tipo === 'volume_semana')
+    return Math.round(daSemana.reduce((a, r) => a + num(r.volume), 0));
+  const doEx = S.registros.filter(r => r.exercicio_nome === m.exercicio_nome);
+  return doEx.length ? Math.max(...doEx.map(r => num(r.carga))) : 0;
+}
+
+function cardMeta(m){
+  const atual = progressoMeta(m), alvo = num(m.alvo);
+  const pct = Math.min(100, alvo > 0 ? (atual / alvo) * 100 : 0);
+  return `<div class="cartao pad" style="margin-bottom:10px">
+    <div class="entre">
+      <div><strong>${TIPOS_META[m.tipo]}</strong>
+        ${m.exercicio_nome ? `<div class="discreto">${esc(m.exercicio_nome)}</div>` : ''}</div>
+      <div style="text-align:right"><div class="cond" style="font-size:20px">${atual} / ${alvo}</div>
+        <span class="discreto">${Math.round(pct)}%</span></div>
+    </div>
+    <div class="barra-meta"><div style="width:${pct}%"></div></div>
+    <button class="btn fantasma pequeno" data-excluir-meta="${m.id}" style="margin-top:6px">Remover meta</button>
+  </div>`;
+}
+
+function modalMeta(){
+  const m = S.formMeta;
+  const nomes = [...new Set(S.registros.map(r => r.exercicio_nome))].sort();
+  return `<div class="tela" data-fechar><div class="folha">
+    <div class="cabeca"><h3 style="flex:1">Nova meta</h3>
+      <button class="icone-btn" data-fechar-btn>✕</button></div>
+    <div class="conteudo">
+      <label for="m-tipo">O que acompanhar</label>
+      <select id="m-tipo">${Object.entries(TIPOS_META).map(([k, v]) =>
+        `<option value="${k}" ${m.tipo === k ? 'selected' : ''}>${v}</option>`).join('')}</select>
+      <label for="m-ex">Exercício (só para carga alvo)</label>
+      <input id="m-ex" list="lista-ex" value="${esc(m.exercicio_nome || '')}" placeholder="Ex.: Leg press 45">
+      <datalist id="lista-ex">${nomes.map(nm => `<option value="${esc(nm)}"></option>`).join('')}</datalist>
+      <label for="m-alvo">Alvo</label>
+      <input id="m-alvo" type="number" inputmode="decimal" step="0.5" value="${esc(m.alvo || '')}">
+      <button class="btn bloco" id="btn-salvar-meta" style="margin-top:16px">Salvar meta</button>
+    </div>
+  </div></div>`;
+}
+
 /* ============================================================
    EVENTOS
    ============================================================ */
@@ -1425,6 +1916,7 @@ function ligarGeral(){
 
   q('[data-tema-toggle]', () => tema(document.body.dataset.tema === 'escuro' ? 'claro' : 'escuro'));
   q('[data-sair]', () => { if (confirm('Sair da conta?')) sair(); });
+  q('[data-atualizar]', () => atualizarApp());
   q('[data-ir]', el => { S.tela = el.dataset.ir; if (S.tela === 'exercicios') S.filtro.sofavs = false; desenhar(); });
   q('[data-dia]', el => { S.diaSel = +el.dataset.dia; desenhar(); });
   q('[data-favs]', () => { S.tela = 'exercicios'; S.filtro.sofavs = true; desenhar(); });
@@ -1450,7 +1942,8 @@ function ligarGeral(){
   q('.icone-btn[data-ex]', el => { S.detalhe = exPorId(el.dataset.ex); desenhar(); });
   q('.btn[data-fav]', el => alternarFavorito(el.dataset.fav));
   q('[data-video]', el => { alternarVideo(el.dataset.video); desenhar(); });
-  const fecharTudo = () => { S.detalhe = null; S.picker = false; S.formAluno = null; S.formEx = null; S.sugestor = null; desenhar(); };
+  const fecharTudo = () => { S.detalhe = null; S.picker = false; S.formAluno = null; S.formEx = null;
+    S.sugestor = null; S.formRegistro = null; S.formMeta = null; desenhar(); };
   q('[data-fechar-btn]', fecharTudo);
   document.querySelectorAll('.tela').forEach(t => t.onclick = ev => { if (ev.target === t) fecharTudo(); });
 
@@ -1472,7 +1965,74 @@ function ligarGeral(){
     desenhar();
   };
 
-  if (S.user.papel === 'admin') ligarAdmin(q);
+  if (S.user.papel === 'admin'){ ligarAdmin(q); ligarRegistro(q); ligarEvolucao(q); }
+}
+
+function ligarRegistro(q){
+  q('[data-novo-registro]', () => {
+    S.formRegistro = {fotos:[], carga:'', series:'3', reps:'12', aux:[], nome:'', grupo:''};
+    desenhar();
+  });
+  q('[data-ver-registro]', el => {
+    const r = S.registros.find(x => x.id === el.dataset.verRegistro);
+    if (!r) return;
+    S.formRegistro = {id:r.id, fotos:(r.fotos || []).slice(), carga:r.carga ?? '', series:r.series ?? '',
+      reps:r.repeticoes ?? '', nome:r.exercicio_nome, grupo:r.grupo_principal || '',
+      aux:(r.grupos_auxiliares || []).slice(), tecnica:r.tecnica || '',
+      observacoes:r.observacoes || '', exercicio_id:r.exercicio_id || null};
+    desenhar();
+  });
+  q('[data-excluir-registro]', async el => {
+    if (!confirm('Excluir este registro? Ele sai também da evolução.')) return;
+    try{
+      await rpc('mtv_registro_excluir', {p_token:S.token, p_id:el.dataset.excluirRegistro});
+      await carregarRegistros(); S.formRegistro = null; desenhar(); toast('Registro excluído.');
+    }catch(e){ toast(e.message, true); }
+  });
+  q('[data-tirar-foto]', el => {
+    lerFormRegistro();
+    S.formRegistro.fotos.splice(+el.dataset.tirarFoto, 1);
+    desenhar();
+  });
+
+  const zona = $('#zona-reg'), arq = $('#reg-arq');
+  if (zona && arq){
+    zona.onclick = () => arq.click();
+    zona.ondragover = ev => { ev.preventDefault(); zona.classList.add('sobre'); };
+    zona.ondragleave = () => zona.classList.remove('sobre');
+    zona.ondrop = ev => { ev.preventDefault(); zona.classList.remove('sobre'); enviarFotoRegistro(ev.dataTransfer.files); };
+    arq.onchange = ev => enviarFotoRegistro(ev.target.files);
+  }
+  const ba = $('#btn-analisar');
+  if (ba) ba.onclick = () => analisarRegistro();
+  const bs = $('#btn-salvar-registro');
+  if (bs) bs.onclick = () => salvarRegistro();
+}
+
+function ligarEvolucao(q){
+  q('[data-periodo]', el => { S.periodo = el.dataset.periodo; desenhar(); });
+  const sel = document.querySelector('[data-ex-grafico]');
+  if (sel) sel.onchange = ev => { S.exGrafico = ev.target.value; desenhar(); };
+
+  q('[data-nova-meta]', () => { S.formMeta = {tipo:'treinos_semana', exercicio_nome:'', alvo:''}; desenhar(); });
+  q('[data-excluir-meta]', async el => {
+    try{
+      await rpc('mtv_meta_excluir', {p_token:S.token, p_id:el.dataset.excluirMeta});
+      await carregarRegistros(); desenhar(); toast('Meta removida.');
+    }catch(e){ toast(e.message, true); }
+  });
+  const bm = $('#btn-salvar-meta');
+  if (bm) bm.onclick = async () => {
+    const tipo = $('#m-tipo').value, alvo = num($('#m-alvo').value);
+    const exercicio = tipo === 'carga_exercicio' ? $('#m-ex').value.trim() : '';
+    if (!alvo) return toast('Informe o alvo.', true);
+    if (tipo === 'carga_exercicio' && !exercicio) return toast('Informe o exercício da meta.', true);
+    bm.disabled = true; bm.textContent = 'Salvando…';
+    try{
+      await rpc('mtv_meta_salvar', {p_token:S.token, p_tipo:tipo, p_exercicio:exercicio, p_alvo:alvo});
+      await carregarRegistros(); S.formMeta = null; desenhar(); toast('Meta salva.');
+    }catch(e){ bm.disabled = false; bm.textContent = 'Salvar meta'; toast(e.message, true); }
+  };
 }
 
 async function alternarFavorito(id){
@@ -1671,31 +2231,6 @@ function lerOpcoesSugestor(){
   if (l) S.sugestor.local = l.value;
 }
 
-/* ---------- atualização do app ---------- */
-async function atualizarAgora(){
-  try{ if ('serviceWorker' in navigator){ const rs = await navigator.serviceWorker.getRegistrations(); await Promise.all(rs.map(r => r.unregister())); } }catch(e){}
-  try{ if (window.caches){ const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } }catch(e){}
-  location.replace(location.href.split('#')[0].split('?')[0] + '?v=' + Date.now());
-}
-async function verificarVersao(){
-  try{
-    const r = await fetch(location.href.split('#')[0].split('?')[0] + '?nc=' + Date.now(), {cache:'no-store'});
-    if (!r.ok) return;
-    const m = (await r.text()).match(/versao: '([^']+)'/);
-    if (!m || m[1] === CFG.versao || $('#aviso-versao')) return;
-    const d = document.createElement('div');
-    d.id = 'aviso-versao'; d.setAttribute('role', 'status');
-    d.style.cssText = 'position:fixed;left:12px;right:12px;top:calc(12px + env(safe-area-inset-top));z-index:9999;max-width:480px;margin:0 auto;background:var(--accent);color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,.25);font-weight:600';
-    d.innerHTML = `<span>Nova versão disponível (v${esc(m[1])})</span><button type="button" style="background:#fff;color:#111;border:none;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer;white-space:nowrap">Atualizar agora</button>`;
-    d.querySelector('button').onclick = atualizarAgora;
-    document.body.appendChild(d);
-  }catch(e){}
-}
-document.addEventListener('click', ev => { if (ev.target.closest('[data-atualizar]')) atualizarAgora(); });
-setTimeout(verificarVersao, 3000);
-setInterval(verificarVersao, 30 * 60 * 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) verificarVersao(); });
-
 /* guarda o que está digitado no editor antes de redesenhar a tela */
 function guardarCampos(){
   if (!S.editor) return;
@@ -1711,6 +2246,7 @@ function guardarCampos(){
 }
 
 iniciar();
+checarVersao();
 </script>
 </body>
 </html>
