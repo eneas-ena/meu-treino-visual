@@ -260,6 +260,7 @@ li{margin:5px 0}
   background:var(--accent-ink); color:var(--accent); font-weight:600; font-size:13px;
 }
 .fotos-reg{display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px}
+.soltando{outline:3px dashed var(--accent); outline-offset:-8px}
 .fotos-reg>div{aspect-ratio:1/1; border-radius:11px; overflow:hidden; background:var(--surface2);
   border:1px solid var(--line); position:relative}
 .fotos-reg img{width:100%; height:100%; object-fit:cover; display:block}
@@ -323,7 +324,7 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.0.2',
+  versao: '2.0.3',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',
   supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
@@ -1603,18 +1604,19 @@ function modalRegistro(){
   const f = S.formRegistro, a = f.analise;
   const pronto = f.fotos.length > 0;
   const c = calcular(num(f.carga), num(f.series), num(f.reps), num(meuCadastro().peso_kg));
-  return `<div class="tela" data-fechar><div class="folha">
+  return `<div class="tela" data-fechar><div class="folha" id="solta-reg">
     <div class="cabeca"><h3 style="flex:1">${f.id ? 'Registro' : 'Registrar exercício'}</h3>
       <button class="icone-btn" data-fechar-btn>✕</button></div>
     <div class="conteudo">
       <label>Fotos (1 a 3, você executando o movimento)</label>
+      <p class="discreto" style="margin:0 0 2px">No celular dá para tirar na hora ou buscar na fototeca. No computador, arraste para qualquer lugar desta janela.</p>
       <div class="fotos-reg">
         ${f.fotos.map((u, i) => `<div><img src="${esc(u)}" alt="">
           <button class="tirar" data-tirar-foto="${i}">✕</button></div>`).join('')}
         ${f.fotos.length < 3 ? `<div id="zona-reg" class="zona" style="min-height:0; aspect-ratio:1/1">
           <span class="discreto" style="font-size:11.5px">${f.enviando ? 'Enviando…' : '+ Foto'}</span></div>` : ''}
       </div>
-      <input id="reg-arq" type="file" accept="image/*" capture="environment" multiple style="display:none">
+      <input id="reg-arq" type="file" accept="image/*" multiple style="display:none">
 
       <label style="margin-top:16px">Carga, séries e repetições</label>
       <div class="numeros">
@@ -2012,10 +2014,26 @@ function ligarRegistro(q){
   const zona = $('#zona-reg'), arq = $('#reg-arq');
   if (zona && arq){
     zona.onclick = () => arq.click();
-    zona.ondragover = ev => { ev.preventDefault(); zona.classList.add('sobre'); };
-    zona.ondragleave = () => zona.classList.remove('sobre');
-    zona.ondrop = ev => { ev.preventDefault(); zona.classList.remove('sobre'); enviarFotoRegistro(ev.dataTransfer.files); };
     arq.onchange = ev => enviarFotoRegistro(ev.target.files);
+  }
+
+  // a janela inteira aceita a foto arrastada, não só o quadradinho
+  const area = $('#solta-reg');
+  if (area){
+    area.ondragover = ev => { ev.preventDefault(); area.classList.add('soltando'); };
+    area.ondragleave = ev => { if (!area.contains(ev.relatedTarget)) area.classList.remove('soltando'); };
+    area.ondrop = ev => {
+      ev.preventDefault(); area.classList.remove('soltando');
+      enviarFotoRegistro(ev.dataTransfer.files);
+    };
+  }
+
+  // sem isto, soltar fora da área faz o navegador abrir a imagem e perder o formulário
+  if (!window.guardaArrastar){
+    window.guardaArrastar = true;
+    const segurar = ev => { if (S.formRegistro || S.formEx) ev.preventDefault(); };
+    window.addEventListener('dragover', segurar);
+    window.addEventListener('drop', segurar);
   }
   const ba = $('#btn-analisar');
   if (ba) ba.onclick = () => analisarRegistro();
