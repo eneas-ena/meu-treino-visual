@@ -323,7 +323,7 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.0.0',
+  versao: '2.0.1',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://attyhnudqfblvtyjcmyt.supabase.co',
   supabaseKey: 'sb_publishable_m2GHgT2iOnzi2gycA9Gshw_gVQo53qo',
@@ -572,12 +572,18 @@ async function carregarAdmin(){
   await carregarRegistros();
 }
 async function carregarRegistros(){
-  const [reg, met] = await Promise.all([
-    rpc('mtv_registros_listar', {p_token:S.token, p_dias:400}),
-    rpc('mtv_metas_listar', {p_token:S.token})
-  ]);
-  S.registros = Array.isArray(reg) ? reg : [];
-  S.metas = Array.isArray(met) ? met : [];
+  try{
+    const [reg, met] = await Promise.all([
+      rpc('mtv_registros_listar', {p_token:S.token, p_dias:400}),
+      rpc('mtv_metas_listar', {p_token:S.token})
+    ]);
+    S.registros = Array.isArray(reg) ? reg : [];
+    S.metas = Array.isArray(met) ? met : [];
+    S.semTabelas = false;
+  }catch(e){
+    // tabelas de registro ainda não instaladas: o resto do app continua funcionando
+    S.registros = []; S.metas = []; S.semTabelas = e.message;
+  }
 }
 
 async function iniciar(){
@@ -603,8 +609,13 @@ async function entrar(email, senha, botao){
     S.token = r.token; localStorage.mtv_token = r.token;
     S.user = {id:r.id, nome:r.nome, email:r.email, papel:r.papel};
     await carregarCatalogo();
-    if (r.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
-    else { S.tela = 'treino'; await carregarAluno(); }
+    try{
+      if (r.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
+      else { S.tela = 'treino'; await carregarAluno(); }
+    }catch(erroCarga){
+      // entrou, mas algo não carregou: mostra o app e avisa, em vez de barrar o acesso
+      toast('Entrou, mas parte dos dados não carregou: ' + erroCarga.message, true);
+    }
     desenhar();
   }catch(e){
     botao.disabled = false; botao.textContent = 'Entrar';
@@ -1537,6 +1548,9 @@ function telaRegistro(){
   return `
   <div class="sec-titulo"><h2>Registrar</h2>
     <span class="discreto">${new Date().toLocaleDateString('pt-BR')}</span></div>
+  ${S.semTabelas ? `<div class="recado erro"><strong>Banco desatualizado.</strong>
+    Rode o arquivo atualizacao-registro.sql no SQL Editor do projeto
+    attyhnudqfblvtyjcmyt. O banco respondeu: ${esc(S.semTabelas)}</div>` : ''}
   <button class="btn bloco grande" data-novo-registro>📷 Registrar exercício</button>
 
   ${doDia.length ? `
