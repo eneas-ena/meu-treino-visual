@@ -324,7 +324,7 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.1.1',
+  versao: '2.2.0',
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',
   supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
@@ -659,6 +659,7 @@ function cabecalho(){
   return `<header class="topo">
     <div class="marca">${esc(CFG.nome)}<span>${S.user.papel === 'admin' ? 'Professor' : 'Aluno'} · v${CFG.versao}</span></div>
     <div class="dir">
+      <button class="icone-btn" data-atualizar title="Atualizar app">⟳</button>
       <button class="icone-btn" data-tema-toggle title="Alternar claro e escuro">${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button>
       <button class="icone-btn" data-sair title="Sair">⏻</button>
     </div>
@@ -676,7 +677,7 @@ function navegacao(){
 
 /* ---------- login ---------- */
 function telaLogin(){
-  return `<div class="login"><div class="caixa">
+  return `${avisoVersao()}<div class="login"><div class="caixa">
     <h1>${esc(CFG.nome)}</h1>
     <p class="discreto" style="margin:6px 0 22px">Entre com o e-mail e a senha que seu professor cadastrou.</p>
     <div class="cartao pad">
@@ -688,7 +689,8 @@ function telaLogin(){
       <button class="btn bloco" id="btn-entrar" style="margin-top:16px">Entrar</button>
     </div>
     <div class="linha" style="justify-content:space-between; margin-top:14px">
-      <span class="discreto">Versão ${CFG.versao}</span>
+      <span class="discreto">Versão ${CFG.versao} ·
+        <button class="btn fantasma pequeno" data-atualizar style="display:inline; padding:4px 6px">Atualizar app</button></span>
       <button class="icone-btn" data-tema-toggle>${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button>
     </div>
   </div></div>`;
@@ -1454,8 +1456,9 @@ async function sugestaoIA(aluno, opcoes){
     .map(e => ({id:e.id, nome:e.nome, grupo:e.grupo, dificuldade:e.dificuldade, equipamentos:e.equipamentos}));
   const r = await fetch(CFG.iaUrl, {
     method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({aluno:resumo, opcoes, exercicios:catalogo})
+    body:JSON.stringify({token:S.token, aluno:resumo, opcoes, exercicios:catalogo})
   });
+  if (r.status === 401) throw new Error('Sua entrada expirou. Saia da conta e entre de novo para usar a IA.');
   if (!r.ok) throw new Error('O serviço de IA não respondeu. Use o rascunho por regras.');
   const dado = await r.json();
   const validos = (dado.itens || []).filter(i => exPorId(i.exercicio_id)).slice(0, opcoes.qtd);
@@ -1506,7 +1509,7 @@ async function checarVersao(){
     if (!r.ok) return;
     const texto = await r.text();
     const m = texto.match(/versao:\s*'([\d.]+)'/);
-    if (m && m[1] !== CFG.versao){ S.novaVersao = m[1]; if (S.user) desenhar(); }
+    if (m && m[1] !== CFG.versao){ S.novaVersao = m[1]; desenhar(); }
   }catch(e){ /* sem rede: segue com a versão que está rodando */ }
 }
 async function atualizarApp(){
@@ -1743,6 +1746,7 @@ async function analisarRegistro(){
     const r = await fetch(CFG.iaUrl.replace(/\/$/, '') + '/analise', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({
+        token:S.token,
         fotos:f.fotos,
         nome_informado:f.nome || null,
         observacao:f.observacoes || null,
@@ -1754,6 +1758,7 @@ async function analisarRegistro(){
         grupos:S.grupos.map(g => g.slug)
       })
     });
+    if (r.status === 401) throw new Error('Sua entrada expirou. Saia da conta e entre de novo para usar a IA.');
     if (!r.ok) throw new Error('O serviço de IA não respondeu. Preencha o exercício à mão.');
     const d = await r.json();
     const meuNome = (f.nome || '').trim();
@@ -1970,7 +1975,6 @@ function ligarGeral(){
 
   q('[data-tema-toggle]', () => tema(document.body.dataset.tema === 'escuro' ? 'claro' : 'escuro'));
   q('[data-sair]', () => { if (confirm('Sair da conta?')) sair(); });
-  q('[data-atualizar]', () => atualizarApp());
   q('[data-ir]', el => { S.tela = el.dataset.ir; if (S.tela === 'exercicios') S.filtro.sofavs = false; desenhar(); });
   q('[data-dia]', el => { S.diaSel = +el.dataset.dia; desenhar(); });
   q('[data-favs]', () => { S.tela = 'exercicios'; S.filtro.sofavs = true; desenhar(); });
@@ -2336,6 +2340,9 @@ function guardarCampos(){
       ? (parseInt(el.value, 10) || 0) : el.value;
   });
 }
+
+// vale para o cabeçalho, o perfil e a tela de login, sem depender de quem está logado
+document.addEventListener('click', ev => { if (ev.target.closest('[data-atualizar]')) atualizarApp(); });
 
 iniciar();
 checarVersao();
