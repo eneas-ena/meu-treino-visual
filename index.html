@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#12161C">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -48,7 +48,7 @@ h1{font-size:29px; line-height:1.1}
 h2{font-size:23px; line-height:1.15}
 h3{font-size:19px}
 a{color:var(--accent)}
-button,input,select,textarea{font-family:inherit; font-size:15px; color:inherit}
+button,input,select,textarea{font-family:inherit; font-size:16px; color:inherit}
 :focus-visible{outline:3px solid var(--accent); outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important; transition:none!important}}
 
@@ -188,6 +188,23 @@ textarea{min-height:92px; resize:vertical; line-height:1.45}
 }
 .chip.on{background:var(--ink); border-color:var(--ink); color:var(--bg)}
 
+/* ---------- privacidade ---------- */
+.aviso-privacidade{max-width:560px; margin:0 auto; padding:18px 16px 40px}
+.aviso-privacidade h1{font-size:26px}
+.aviso-privacidade h3{margin-top:18px; font-size:17px}
+.aviso-privacidade p{margin:7px 0; font-size:14.5px; line-height:1.55}
+.aviso-privacidade ul{margin:7px 0; font-size:14.5px; line-height:1.55}
+.consente{
+  display:flex; gap:11px; align-items:flex-start; margin:10px 0 0; cursor:pointer;
+  border:2px solid var(--line); background:var(--surface2); border-radius:13px; padding:14px;
+}
+.consente input{width:22px; height:22px; margin:2px 0 0; accent-color:var(--accent); flex:0 0 auto}
+.consente strong{display:block; font-size:15px; margin-bottom:3px}
+.consente span{font-size:13.5px; color:var(--texto2); line-height:1.5}
+.consente.marcado{border-color:var(--accent)}
+.selo-consent{font-size:11px; padding:3px 8px; border-radius:999px; border:1px solid var(--line)}
+.selo-consent.falta{background:var(--accent); border-color:var(--accent); color:var(--accent-ink)}
+
 /* ---------- caixas de marcação ---------- */
 .marcadores{display:grid; gap:8px; margin-top:4px}
 .marcador{
@@ -324,7 +341,8 @@ li{margin:5px 0}
    ============================================================ */
 const CFG = {
   nome: 'Meu Treino Visual',
-  versao: '2.2.0',
+  versao: '2.3.0',
+  versaoAviso: '2026-12-15',   // versão do texto de privacidade; mudá-la pede o aceite de novo
   bucket: 'exercicios',                // pasta de imagens no Supabase Storage
   supabaseUrl: 'https://ghjbljypxksubmcsvaig.supabase.co',
   supabaseKey: 'sb_publishable_qXCYqg1WdmelY9D1mptZXg_U8NdoKby',
@@ -354,7 +372,8 @@ const S = {
   diaSel:new Date().getDay(), detalhe:null, picker:false, formAluno:null, formEx:null, videoAtivo:null,
   sugestor:null,
   registros:[], metas:[], periodo:'semana', exGrafico:'', formRegistro:null, formMeta:null,
-  novaVersao:null
+  novaVersao:null,
+  consentimento:null, revendoAviso:false, telaPrivacidade:false
 };
 
 /* ---------- utilidades ---------- */
@@ -594,6 +613,7 @@ async function iniciar(){
   try{
     S.token = t;
     S.user = await rpc('mtv_sessao', {p_token:t});
+    S.consentimento = S.user.consentimento || null;
     await carregarCatalogo();
     if (S.user.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
     else { S.tela = 'treino'; await carregarAluno(); }
@@ -609,6 +629,7 @@ async function entrar(email, senha, botao){
     const r = await rpc('mtv_login', {p_email:email, p_senha:senha});
     S.token = r.token; localStorage.mtv_token = r.token;
     S.user = {id:r.id, nome:r.nome, email:r.email, papel:r.papel};
+    S.consentimento = r.consentimento || null;
     await carregarCatalogo();
     try{
       if (r.papel === 'admin'){ S.tela = 'registro'; await carregarAdmin(); }
@@ -627,7 +648,8 @@ async function entrar(email, senha, botao){
 async function sair(){
   try{ await rpc('mtv_sair', {p_token:S.token}); }catch(e){}
   localStorage.removeItem('mtv_token');
-  Object.assign(S, {user:null, token:null, treinos:[], historico:[], alunos:[], sessao:null});
+  Object.assign(S, {user:null, token:null, treinos:[], historico:[], alunos:[], sessao:null,
+    consentimento:null, revendoAviso:false, telaPrivacidade:false});
   desenhar();
 }
 
@@ -637,6 +659,21 @@ async function sair(){
 function desenhar(){
   const r = $('#raiz');
   if (!S.user){ r.innerHTML = telaLogin(); return ligarLogin(); }
+
+  // o aluno não entra no app antes de responder sobre privacidade
+  if (precisaAviso()){
+    r.innerHTML = `${avisoVersao()}${telaAviso()}`;
+    return ligarAviso();
+  }
+  if (bloqueadoPorRecusa()){
+    r.innerHTML = `${avisoVersao()}${telaRecusa()}`;
+    return ligarAviso();
+  }
+  if (S.telaPrivacidade){
+    r.innerHTML = `${cabecalho()}${avisoVersao()}<main>${telaPrivacidade()}</main>`;
+    return ligarGeral();
+  }
+
   if (S.sessao){ r.innerHTML = telaModoTreino(); return ligarModoTreino(); }
 
   const telas = {
@@ -659,6 +696,7 @@ function cabecalho(){
   return `<header class="topo">
     <div class="marca">${esc(CFG.nome)}<span>${S.user.papel === 'admin' ? 'Professor' : 'Aluno'} · v${CFG.versao}</span></div>
     <div class="dir">
+      <button class="icone-btn" data-privacidade title="Privacidade">🔒</button>
       <button class="icone-btn" data-atualizar title="Atualizar app">⟳</button>
       <button class="icone-btn" data-tema-toggle title="Alternar claro e escuro">${document.body.dataset.tema === 'escuro' ? '☀️' : '🌙'}</button>
       <button class="icone-btn" data-sair title="Sair">⏻</button>
@@ -920,6 +958,141 @@ function avisoSaude(){
 }
 
 /* ============================================================
+   PRIVACIDADE E CONSENTIMENTO
+   Vale para os alunos. Quem tem acesso de professor administra o
+   app e responde por ele, por isso não passa por esta tela.
+   ============================================================ */
+const CONTATO_PRIVACIDADE = 'eneaspr+vidas@gmail.com';
+
+function ehAluno(){ return S.user && S.user.papel !== 'admin'; }
+function consentimentoAtual(){ return S.consentimento || null; }
+function consentimentoNaVersao(){
+  const c = consentimentoAtual();
+  return c && c.versao === CFG.versaoAviso ? c : null;
+}
+/* Precisa ver o aviso: nunca respondeu, ou o texto mudou desde o aceite. */
+function precisaAviso(){
+  return ehAluno() && (!consentimentoNaVersao() || S.revendoAviso);
+}
+/* Respondeu na versão atual, mas negou guardar os dados de saúde. */
+function bloqueadoPorRecusa(){
+  const c = consentimentoNaVersao();
+  return ehAluno() && !!c && !c.saude && !S.revendoAviso;
+}
+/* Pode mandar os dados desta pessoa para a IA? */
+function podeIA(pessoa){
+  if (!pessoa) return false;
+  if (pessoa.papel === 'admin') return true;
+  const c = pessoa.consentimento;
+  return !!(c && c.ia && c.saude && c.versao === CFG.versaoAviso);
+}
+
+function textoPrivacidade(){
+  return `
+  <h3>O que fica guardado</h3>
+  <p>Seu nome, e-mail e telefone; sua data de nascimento, altura e peso; as doenças e
+  comorbidades que você marcar e as observações sobre sua saúde; seus treinos, cargas,
+  repetições e as fotos que forem enviadas.</p>
+
+  <h3>Para que serve</h3>
+  <p>Montar e acompanhar o seu treino, e ajustar os exercícios às suas condições de saúde.
+  Não usamos esses dados para nenhuma outra finalidade, nem vendemos ou compartilhamos
+  com terceiros fora do que está descrito aqui.</p>
+
+  <h3>Quem vê</h3>
+  <p>Você e o professor responsável pelo seu treino. Os dados ficam guardados no Supabase.</p>
+
+  <h3>Fora do Brasil</h3>
+  <p>Quando você autoriza o uso da inteligência artificial, os dados desse pedido são
+  enviados à Anthropic e processados em servidores fora do Brasil. Sem essa autorização,
+  nada seu é enviado para lá: o app monta a sugestão com as próprias regras dele.</p>
+
+  <h3>Seus direitos</h3>
+  <p>Você pode rever ou retirar estas autorizações a qualquer momento, pelo cadeado no alto
+  da tela, e pedir cópia ou remoção dos seus dados pelo contato abaixo. Retirar a autorização
+  não desfaz o que já foi feito antes, mas interrompe o uso daí em diante.</p>
+  <p><strong>Contato:</strong> ${CONTATO_PRIVACIDADE}</p>`;
+}
+
+function telaAviso(){
+  const c = consentimentoAtual();
+  const jaRespondeu = !!c;
+  return `<div class="aviso-privacidade">
+    <h1>Antes de começar</h1>
+    <p class="discreto">${jaRespondeu
+      ? 'O texto de privacidade mudou. Confira e responda de novo.'
+      : 'Este app guarda dados sobre a sua saúde. A lei exige que você autorize, em separado, cada uso.'}</p>
+
+    <div class="cartao pad" style="margin-top:14px">${textoPrivacidade()}</div>
+
+    <label class="consente ${S.aceiteSaude ? 'marcado' : ''}">
+      <input type="checkbox" id="ac-saude" ${S.aceiteSaude ? 'checked' : ''}>
+      <span><strong>Autorizo guardar meus dados de saúde</strong>
+      Nascimento, altura, peso, doenças e comorbidades, observações, treinos e fotos.
+      Sem esta autorização o app não tem como funcionar.</span>
+    </label>
+
+    <label class="consente ${S.aceiteIA ? 'marcado' : ''}">
+      <input type="checkbox" id="ac-ia" ${S.aceiteIA ? 'checked' : ''}>
+      <span><strong>Autorizo enviar meus dados à inteligência artificial</strong>
+      Idade, peso, altura, condições de saúde, observações e fotos, para sugerir ou analisar
+      treinos. Processado fora do Brasil. É opcional: sem isso o app usa só as regras próprias.</span>
+    </label>
+
+    <button class="btn bloco" id="btn-consentir" style="margin-top:18px">Salvar e continuar</button>
+    <button class="btn fantasma bloco" data-sair style="margin-top:8px">Sair da conta</button>
+    <p class="discreto" style="text-align:center; margin-top:14px">
+      Texto de ${CFG.versaoAviso} · ${esc(CFG.nome)} v${CFG.versao}</p>
+  </div>`;
+}
+
+function telaRecusa(){
+  return `<div class="aviso-privacidade">
+    <h1>Sem autorização, não dá</h1>
+    <p>Você não autorizou guardar seus dados de saúde, e o treino é montado justamente a
+    partir deles. Por isso o app fica indisponível para você.</p>
+    <p>Para apagar os seus dados, ou para tirar qualquer dúvida antes de decidir, fale com o
+    professor pelo contato <strong>${CONTATO_PRIVACIDADE}</strong>.</p>
+    <p class="discreto">Sua escolha ficou registrada em
+    ${consentimentoAtual() ? dataBR(consentimentoAtual().registrado_em) : ''}.</p>
+    <button class="btn bloco" data-rever style="margin-top:18px">Rever minha escolha</button>
+    <button class="btn fantasma bloco" data-sair style="margin-top:8px">Sair da conta</button>
+  </div>`;
+}
+
+function telaPrivacidade(){
+  const c = consentimentoAtual();
+  const naVersao = consentimentoNaVersao();
+  return `<h2>Privacidade</h2>
+  ${ehAluno() ? `
+  <div class="cartao pad" style="margin-top:12px">
+    <h3 style="margin-top:0">Minhas autorizações</h3>
+    ${c ? `<p class="discreto">Respondidas em ${dataBR(c.registrado_em)}, sobre o texto de ${esc(c.versao)}.
+      ${naVersao ? '' : '<strong>O texto mudou desde então.</strong>'}</p>` : ''}
+    <label class="consente ${(c && c.saude) ? 'marcado' : ''}">
+      <input type="checkbox" id="pv-saude" ${(c && c.saude) ? 'checked' : ''}>
+      <span><strong>Guardar meus dados de saúde</strong>
+      Retirar esta autorização deixa o app indisponível para você.</span>
+    </label>
+    <label class="consente ${(c && c.ia) ? 'marcado' : ''}">
+      <input type="checkbox" id="pv-ia" ${(c && c.ia) ? 'checked' : ''}>
+      <span><strong>Enviar meus dados à inteligência artificial</strong>
+      Sem isso, o professor monta seu treino com as regras do próprio app.</span>
+    </label>
+    <button class="btn bloco" id="btn-salvar-consent" style="margin-top:16px">Salvar escolhas</button>
+  </div>` : `
+  <div class="cartao pad" style="margin-top:12px">
+    <p style="margin:0">Você tem acesso de professor: administra o app e responde por ele, por
+    isso não passa pela tela de consentimento. Os alunos passam, e o estado de cada um aparece
+    na lista de alunos.</p>
+  </div>`}
+
+  <div class="cartao pad" style="margin-top:12px">${textoPrivacidade()}</div>
+  <button class="btn secundario bloco" data-fechar-privacidade style="margin-top:12px">Voltar</button>
+  ${avisoSaude()}`;
+}
+
+/* ============================================================
    MODO TREINO
    ============================================================ */
 function abrirTreino(id){
@@ -1116,6 +1289,8 @@ function telaAlunos(){
         <span class="discreto">${esc(a.email)}</span>
         <div style="margin-top:5px; display:flex; gap:5px; flex-wrap:wrap">
           ${a.papel === 'admin' ? '<span class="selo forte">Professor</span>' : ''}
+          ${a.papel !== 'admin' ? seloConsentimento(a) : ''}
+          ${a.ficha_oculta ? '<span class="selo">ficha não exibida</span>' : ''}
           ${idadeDe(a.nascimento) ? `<span class="selo">${idadeDe(a.nascimento)} anos</span>` : ''}
           ${(a.condicoes || []).length ? `<span class="selo">⚕ ${a.condicoes.length}</span>` : ''}
           <span class="selo">${a.treinos} treino${a.treinos == 1 ? '' : 's'}</span>
@@ -1128,6 +1303,14 @@ function telaAlunos(){
     <strong>Cadastre seu primeiro aluno</strong>
     <p class="discreto">Nome, e-mail e senha. Ele entra com esses dados.</p></div>` : ''}`;
 }
+function seloConsentimento(a){
+  const c = a.consentimento;
+  if (!c || c.versao !== CFG.versaoAviso) return '<span class="selo-consent falta">aguarda consentimento</span>';
+  if (!c.saude) return '<span class="selo-consent falta">recusou os dados de saúde</span>';
+  return c.ia ? '<span class="selo-consent">IA autorizada</span>'
+              : '<span class="selo-consent">sem IA</span>';
+}
+
 function modalAluno(){
   const a = S.formAluno, novo = !a.id;
   return `<div class="tela" data-fechar><div class="folha">
@@ -1145,6 +1328,8 @@ function modalAluno(){
           <option value="admin" ${a.papel === 'admin' ? 'selected' : ''}>Professor</option>
         </select></div>
       </div>
+      ${a.ficha_oculta ? `<div class="recado" style="margin-top:14px">A ficha de saúde de outro professor
+        não é exibida nem alterada aqui. Nome, e-mail, telefone e acesso continuam editáveis.</div>` : `
       <div class="grade3">
         <div><label for="a-nasc">Nascimento</label><input id="a-nasc" type="date" value="${esc(a.nascimento || '')}"></div>
         <div><label for="a-alt">Altura (cm)</label><input id="a-alt" type="number" inputmode="numeric" value="${a.altura_cm || ''}"></div>
@@ -1158,7 +1343,7 @@ function modalAluno(){
           ${(a.condicoes || []).includes(c.slug) ? 'checked' : ''}> ${esc(c.nome)}</label>`).join('')}</div>
       <label for="a-obj">Objetivo</label><textarea id="a-obj" style="min-height:64px">${esc(a.objetivo || '')}</textarea>
       <label for="a-desc">Descrição</label>
-      <textarea id="a-desc" placeholder="Restrições, lesões, orientações médicas, histórico, o que for útil na hora de montar o treino.">${esc(a.observacoes || '')}</textarea>
+      <textarea id="a-desc" placeholder="Restrições, lesões, orientações médicas, histórico, o que for útil na hora de montar o treino.">${esc(a.observacoes || '')}</textarea>`}
       <button class="btn bloco" id="btn-salvar-aluno" style="margin-top:16px">Salvar aluno</button>
       ${novo ? '' : `<button class="btn perigo bloco" data-excluir-aluno="${a.id}" style="margin-top:10px">Excluir aluno</button>`}
     </div>
@@ -1371,8 +1556,14 @@ function modalSugestor(){
           <select id="g-local">${Object.entries(LOCAIS).map(([k,v]) => `<option value="${k}" ${g.local === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       </div>
       <button class="btn bloco" id="btn-gerar" style="margin-top:16px">Gerar rascunho</button>
-      ${CFG.iaUrl ? `<button class="btn secundario bloco" id="btn-gerar-ia" style="margin-top:10px">Gerar com IA</button>`
-        : `<p class="discreto" style="margin-top:10px">A geração por IA fica disponível depois de configurar o endereço do Worker no início do arquivo.</p>`}
+      ${!CFG.iaUrl
+        ? `<p class="discreto" style="margin-top:10px">A geração por IA fica disponível depois de configurar o endereço do Worker no início do arquivo.</p>`
+        : podeIA(S.alunos.find(a => a.id === S.alunoSel))
+          ? `<button class="btn secundario bloco" id="btn-gerar-ia" style="margin-top:10px">Gerar com IA</button>
+             <p class="discreto" style="margin-top:8px">A sugestão é feita por inteligência artificial, precisa da sua revisão
+             e não substitui orientação médica.</p>`
+          : `<div class="recado" style="margin-top:10px">Esta pessoa não autorizou o envio dos dados dela à
+             inteligência artificial, então a geração por IA fica indisponível. O rascunho por regras continua valendo.</div>`}
     </div>
   </div></div>`;
 }
@@ -1447,6 +1638,8 @@ function gerarSugestao(aluno, opcoes){
 }
 
 async function sugestaoIA(aluno, opcoes){
+  if (!podeIA(aluno))
+    throw new Error('Esta pessoa não autorizou o envio dos dados dela à IA. Use o rascunho por regras.');
   const resumo = {
     idade:idadeDe(aluno.nascimento), altura_cm:aluno.altura_cm, peso_kg:aluno.peso_kg,
     condicoes:(aluno.condicoes || []).map(condNome), objetivo:aluno.objetivo, descricao:aluno.observacoes
@@ -1467,7 +1660,7 @@ async function sugestaoIA(aluno, opcoes){
     nome:dado.nome || '',
     itens:validos.map(i => ({exercicio_id:i.exercicio_id, series:i.series || 3, reps:i.reps || '12',
       duracao:i.duracao || null, descanso:i.descanso || 60, observacoes:i.observacoes || ''})),
-    notas:[...(dado.notas || []), 'Rascunho escrito por IA, sem avaliação clínica.']
+    notas:[...(dado.notas || []), 'Sugestão feita por inteligência artificial, revisada pelo professor; não substitui orientação médica.']
   };
 }
 
@@ -1655,8 +1848,12 @@ function modalRegistro(){
         ${f.confianca ? `<p class="discreto" style="margin:8px 0 0">Reconhecimento: ${esc(f.confianca)}. Corrija o nome se não for esse o exercício.</p>` : ''}
       </div>
 
-      ${pronto ? `<button class="btn bloco" id="btn-analisar" style="margin-top:14px">
-        ${f.analisando ? 'Analisando…' : (a ? '↻ Analisar de novo' : '✨ Identificar pelas fotos')}</button>` : ''}
+      ${pronto && podeIA(meuCadastro()) ? `<button class="btn bloco" id="btn-analisar" style="margin-top:14px">
+        ${f.analisando ? 'Analisando…' : (a ? '↻ Analisar de novo' : '✨ Identificar pelas fotos')}</button>
+        <p class="discreto" style="margin:8px 0 0">A identificação e o comentário de técnica são feitos por
+        inteligência artificial, precisam da sua revisão e não substituem orientação profissional.</p>` : ''}
+      ${pronto && !podeIA(meuCadastro()) ? `<div class="recado" style="margin-top:14px">Sem autorização para enviar
+        dados à IA. Escreva o nome do exercício e escolha os músculos abaixo.</div>` : ''}
 
       <div class="medidas">
         <div class="medida"><b>${Math.round(c.volume)}</b><span>Volume (kg)</span></div>
@@ -1738,6 +1935,7 @@ async function enviarFotoRegistro(arquivos){
 async function analisarRegistro(){
   const f = S.formRegistro;
   lerFormRegistro();
+  if (!podeIA(meuCadastro())) return toast('Sem autorização para enviar dados à IA.', true);
   if (!f.fotos.length) return toast('Tire pelo menos uma foto.', true);
   if (!CFG.iaUrl) return toast('A identificação por IA precisa do Worker configurado.', true);
   f.analisando = true; desenhar();
@@ -1970,11 +2168,53 @@ function modalMeta(){
 /* ============================================================
    EVENTOS
    ============================================================ */
+function ligarAviso(){
+  const q = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = () => fn(el));
+  q('[data-sair]', () => { if (confirm('Sair da conta?')) sair(); });
+  q('[data-rever]', () => { S.revendoAviso = true; desenhar(); });
+
+  const cs = $('#ac-saude'), ci = $('#ac-ia');
+  if (cs) cs.onchange = () => { S.aceiteSaude = cs.checked; desenhar(); };
+  if (ci) ci.onchange = () => { S.aceiteIA = ci.checked; desenhar(); };
+
+  const b = $('#btn-consentir');
+  if (b) b.onclick = async () => {
+    b.disabled = true; b.textContent = 'Salvando…';
+    try{
+      S.consentimento = await rpc('mtv_consentimento_salvar', {
+        p_token:S.token, p_versao:CFG.versaoAviso,
+        p_saude:!!S.aceiteSaude, p_ia:!!S.aceiteIA
+      });
+      S.revendoAviso = false; S.aceiteSaude = false; S.aceiteIA = false;
+      if (S.user.papel !== 'admin') await carregarAluno();
+      desenhar();
+      toast(S.consentimento && S.consentimento.saude ? 'Autorizações registradas.' : 'Escolha registrada.');
+    }catch(e){
+      b.disabled = false; b.textContent = 'Salvar e continuar'; toast(e.message, true);
+    }
+  };
+}
+
 function ligarGeral(){
   const q = (sel, fn) => document.querySelectorAll(sel).forEach(el => el.onclick = ev => fn(el, ev));
 
   q('[data-tema-toggle]', () => tema(document.body.dataset.tema === 'escuro' ? 'claro' : 'escuro'));
   q('[data-sair]', () => { if (confirm('Sair da conta?')) sair(); });
+  q('[data-privacidade]', () => { S.telaPrivacidade = true; desenhar(); });
+  q('[data-fechar-privacidade]', () => { S.telaPrivacidade = false; desenhar(); });
+
+  const bc = $('#btn-salvar-consent');
+  if (bc) bc.onclick = async () => {
+    const saude = $('#pv-saude').checked, ia = $('#pv-ia').checked;
+    if (!saude && !confirm('Retirar a autorização de guardar seus dados de saúde deixa o app indisponível para você. Confirmar?')) return;
+    bc.disabled = true; bc.textContent = 'Salvando…';
+    try{
+      S.consentimento = await rpc('mtv_consentimento_salvar', {
+        p_token:S.token, p_versao:CFG.versaoAviso, p_saude:saude, p_ia:ia});
+      S.telaPrivacidade = false; S.revendoAviso = false; desenhar(); toast('Escolhas salvas.');
+    }catch(e){ bc.disabled = false; bc.textContent = 'Salvar escolhas'; toast(e.message, true); }
+  };
+
   q('[data-ir]', el => { S.tela = el.dataset.ir; if (S.tela === 'exercicios') S.filtro.sofavs = false; desenhar(); });
   q('[data-dia]', el => { S.diaSel = +el.dataset.dia; desenhar(); });
   q('[data-favs]', () => { S.tela = 'exercicios'; S.filtro.sofavs = true; desenhar(); });
@@ -2145,13 +2385,15 @@ function ligarAdmin(q){
   q('[data-editar-aluno]', el => { S.formAluno = {...S.alunos.find(a => a.id === el.dataset.editarAluno)}; desenhar(); });
   const ba = $('#btn-salvar-aluno');
   if (ba) ba.onclick = async () => {
+    // a ficha de saúde de outro professor não é exibida, então esses campos não existem
+    const campo = id => { const el = $(id); return el ? el.value : ''; };
     const dados = {
       id:S.formAluno.id || null,
-      nome:$('#a-nome').value.trim(), email:$('#a-email').value.trim(),
-      senha:$('#a-senha').value, papel:$('#a-papel').value,
-      telefone:$('#a-tel').value.trim(), objetivo:$('#a-obj').value.trim(),
-      nascimento:$('#a-nasc').value, altura_cm:$('#a-alt').value,
-      peso_kg:$('#a-peso').value, observacoes:$('#a-desc').value.trim(),
+      nome:campo('#a-nome').trim(), email:campo('#a-email').trim(),
+      senha:campo('#a-senha'), papel:campo('#a-papel'),
+      telefone:campo('#a-tel').trim(), objetivo:campo('#a-obj').trim(),
+      nascimento:campo('#a-nasc'), altura_cm:campo('#a-alt'),
+      peso_kg:campo('#a-peso'), observacoes:campo('#a-desc').trim(),
       condicoes:Array.from(document.querySelectorAll('[data-cond]:checked')).map(c => c.dataset.cond)
     };
     if (!dados.nome || !dados.email) return toast('Informe nome e e-mail.', true);
